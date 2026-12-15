@@ -16,7 +16,9 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/c
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover"
 import {cn, handleError, handleSuccess} from "@/lib/utils"
 import {useIsMobile} from "@/hooks/use-mobile"
-import MobilePayerForm from "./mobile-payer-form"
+import MobilePayerForm, {type MobilePayerData} from "./mobile-payer-form"
+import {PaymentTypeButtons} from "@/components/payment-type-buttons"
+import {PAYMENT_TYPES, PAYMENT_TYPE_LABELS, type PaymentType} from "@/lib/payment-types"
 import {API_PATHS} from "@/lib/api-config"
 import {put, del, get, post} from "@/lib/api-client"
 import {Switch} from "@/components/ui/switch"
@@ -60,7 +62,7 @@ interface PayerState {
     id: string
     amount: string
     date: string
-    type: string
+    type: PaymentType
   }
 
   formErrors: {
@@ -74,7 +76,7 @@ interface PayerState {
     id: string
     amount: string
     date: string
-    type: string
+    type: PaymentType
     status: string
   }
 
@@ -85,7 +87,7 @@ interface PayerState {
       name: string
       amount: string
       date: string
-      type: string
+      type: PaymentType
       errors: {
         name: boolean
         amount: boolean
@@ -185,7 +187,7 @@ function payerReducer(state: PayerState, action: PayerAction): PayerState {
           id: "",
           amount: state.defaultAmount,
           date: new Date().toISOString().split("T")[0],
-          type: "계좌이체",
+          type: "BANK_TRANSFER",
         },
       }
     case "SET_FORM_ERRORS":
@@ -205,7 +207,7 @@ function payerReducer(state: PayerState, action: PayerAction): PayerState {
           id: action.payload.name,
           amount: action.payload.amount.toString(),
           date: action.payload.date || new Date().toISOString().split("T")[0],
-          type: action.payload.type === "BANK_TRANSFER" ? "계좌이체" : "현장납부",
+          type: action.payload.type,
           status: action.payload.status === "PAID" ? "PAID" : "REFUNDED",
         },
       }
@@ -249,7 +251,7 @@ function payerReducer(state: PayerState, action: PayerAction): PayerState {
               name: "",
               amount: state.defaultAmount,
               date: new Date().toISOString().split("T")[0],
-              type: "계좌이체",
+              type: "BANK_TRANSFER",
               errors: {name: false, amount: false, date: false},
             },
           ],
@@ -299,7 +301,7 @@ function payerReducer(state: PayerState, action: PayerAction): PayerState {
               name: "",
               amount: state.defaultAmount,
               date: new Date().toISOString().split("T")[0],
-              type: "계좌이체",
+              type: "BANK_TRANSFER",
               errors: {name: false, amount: false, date: false},
             },
           ],
@@ -338,7 +340,7 @@ const initialState: PayerState = {
     id: "",
     amount: "7000",
     date: new Date().toISOString().split("T")[0],
-    type: "계좌이체",
+    type: "BANK_TRANSFER",
   },
   formErrors: {
     id: false,
@@ -350,7 +352,7 @@ const initialState: PayerState = {
     id: "",
     amount: "",
     date: "",
-    type: "계좌이체",
+    type: "BANK_TRANSFER",
     status: "PAID",
   },
   bulkRegistration: {
@@ -361,7 +363,7 @@ const initialState: PayerState = {
         name: "",
         amount: "7000",
         date: new Date().toISOString().split("T")[0],
-        type: "계좌이체",
+        type: "BANK_TRANSFER",
         errors: {name: false, amount: false, date: false},
       },
     ],
@@ -838,7 +840,7 @@ const PayerManagement = () => {
           amount: Number(editForm.amount),
           date: editForm.date || new Date().toISOString().split("T")[0],
           status: editForm.status === "PAID" ? "PAID" : "REFUNDED",
-          type: editForm.type === "계좌이체" ? "BANK_TRANSFER" : "ON_SITE",
+          type: editForm.type,
         }
 
         await put(API_PATHS.PAYMENT + "/" + selectedPayer.id, paymentData)
@@ -847,7 +849,7 @@ const PayerManagement = () => {
           name: editForm.id,
           amount: Number(editForm.amount),
           status: (editForm.status === "PAID" ? "PAID" : "REFUNDED") as "PAID" | "REFUNDED",
-          type: (editForm.type === "계좌이체" ? "BANK_TRANSFER" : "ON_SITE") as "BANK_TRANSFER" | "ON_SITE",
+          type: editForm.type,
           date: editForm.date,
         }
 
@@ -908,14 +910,12 @@ const PayerManagement = () => {
     setIsSaving(true)
 
     try {
-      const apitype = newPayerForm.type === "계좌이체" ? "BANK_TRANSFER" : "ON_SITE"
-
       const paymentData = {
         name: newPayerForm.id,
         amount: Number(newPayerForm.amount),
         date: newPayerForm.date,
         status: "PAID",
-        type: apitype,
+        type: newPayerForm.type,
       }
 
       const result = await post<Payer>(API_PATHS.PAYMENT, paymentData)
@@ -930,7 +930,7 @@ const PayerManagement = () => {
           amount: Number(newPayerForm.amount),
           date: newPayerForm.date,
           status: "PAID" as const,
-          type: apitype as "BANK_TRANSFER" | "ON_SITE",
+          type: newPayerForm.type,
         }
 
         // 새 납부자를 추가하고 날짜 최신순으로 정렬
@@ -1112,17 +1112,15 @@ const PayerManagement = () => {
 
   // 모바일 폼 저장 처리
   const handleMobileFormSave = useCallback(
-    async (formData: any) => {
+    async (formData: MobilePayerData) => {
       if (mobileForm.mode === "new") {
         try {
-          const apitype = formData.type === "계좌이체" ? "BANK_TRANSFER" : "ON_SITE"
-
           const paymentData = {
             name: formData.id,
             amount: Number(formData.amount),
             date: formData.date,
             status: "PAID",
-            type: apitype,
+            type: formData.type,
           }
 
           const result = await post<Payer>(API_PATHS.PAYMENT, paymentData)
@@ -1134,7 +1132,7 @@ const PayerManagement = () => {
               amount: Number(formData.amount),
               date: formData.date,
               status: "PAID" as const,
-              type: apitype as "BANK_TRANSFER" | "ON_SITE",
+              type: formData.type,
             }
 
             resetNewPayerForm()
@@ -1172,7 +1170,7 @@ const PayerManagement = () => {
               amount: Number(formData.amount),
               date: formData.date,
               status: formData.status === "PAID" ? "PAID" : "REFUNDED",
-              type: formData.type === "계좌이체" ? "BANK_TRANSFER" : "ON_SITE",
+              type: formData.type,
             }
 
             const result = await put(API_PATHS.PAYMENT + "/" + selectedPayer.id, paymentData)
@@ -1182,7 +1180,7 @@ const PayerManagement = () => {
                 name: formData.id,
                 amount: Number(formData.amount),
                 status: (formData.status === "PAID" ? "PAID" : "REFUNDED") as "PAID" | "REFUNDED",
-                type: (formData.type === "계좌이체" ? "BANK_TRANSFER" : "ON_SITE") as "BANK_TRANSFER" | "ON_SITE",
+                type: formData.type,
                 date: formData.date,
               }
 
@@ -1361,14 +1359,12 @@ const PayerManagement = () => {
 
     try {
       const promises = bulkRegistration.rows.map(async (row) => {
-        const apitype = row.type === "계좌이체" ? "BANK_TRANSFER" : "ON_SITE"
-
         const paymentData = {
           name: row.name,
           amount: Number(row.amount),
           date: row.date,
           status: "PAID",
-          type: apitype,
+          type: row.type,
         }
 
         return await post<Payer>(API_PATHS.PAYMENT, paymentData)
@@ -1383,9 +1379,7 @@ const PayerManagement = () => {
         amount: Number(bulkRegistration.rows[index].amount),
         date: bulkRegistration.rows[index].date,
         status: "PAID" as const,
-        type: (bulkRegistration.rows[index].type === "계좌이체" ? "BANK_TRANSFER" : "ON_SITE") as
-          | "BANK_TRANSFER"
-          | "ON_SITE",
+        type: bulkRegistration.rows[index].type,
       }))
 
       // 새 납부자들을 추가하고 날짜 최신순으로 정렬
@@ -1501,8 +1495,9 @@ const PayerManagement = () => {
                       </SelectTrigger>
                       <SelectContent className="z-[150]">
                         <SelectItem value="all">전체</SelectItem>
-                        <SelectItem value="BANK_TRANSFER">계좌이체</SelectItem>
-                        <SelectItem value="ON_SITE">현장납부</SelectItem>
+                        {PAYMENT_TYPES.map((type) => (
+                          <SelectItem key={type} value={type}>{PAYMENT_TYPE_LABELS[type]}</SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1741,21 +1736,8 @@ const PayerManagement = () => {
             </div>
             <div className="grid grid-cols-4 items-center gap-4">
               <Label className="text-right">유형</Label>
-              <div className="flex items-center col-span-3 gap-2">
-                <Button
-                  type="button"
-                  variant={editForm.type === "계좌이체" ? "default" : "outline"}
-                  onClick={() => setEditForm({type: "계좌이체"})}
-                >
-                  계좌이체
-                </Button>
-                <Button
-                  type="button"
-                  variant={editForm.type === "현장납부" ? "default" : "outline"}
-                  onClick={() => setEditForm({type: "현장납부"})}
-                >
-                  현장납부
-                </Button>
+              <div className="col-span-3">
+                <PaymentTypeButtons value={editForm.type} onChange={(type) => setEditForm({type})}/>
               </div>
             </div>
             <div className="grid grid-cols-4 items-center gap-4">
@@ -1878,30 +1860,15 @@ const PayerManagement = () => {
             </div>
 
             <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="new-payment-type" className="text-right">
-                유형
-              </Label>
-              <div className="flex items-center col-span-3 gap-2">
-                <Button
-                  type="button"
-                  variant={newPayerForm.type === "계좌이체" ? "default" : "outline"}
-                  onClick={() => {
-                    setNewPayerForm({type: "계좌이체"})
+              <Label className="text-right">유형</Label>
+              <div className="col-span-3">
+                <PaymentTypeButtons
+                  value={newPayerForm.type}
+                  onChange={(type) => {
+                    setNewPayerForm({type})
                     if (formErrors.type) setFormErrors({type: false})
                   }}
-                >
-                  계좌이체
-                </Button>
-                <Button
-                  type="button"
-                  variant={newPayerForm.type === "현장납부" ? "default" : "outline"}
-                  onClick={() => {
-                    setNewPayerForm({type: "현장납부"})
-                    if (formErrors.type) setFormErrors({type: false})
-                  }}
-                >
-                  현장납부
-                </Button>
+                />
               </div>
               {formErrors.type && (
                 <p className="text-red-500 text-xs col-start-2 col-span-3 mt-1">유형을 선택해주세요</p>
@@ -1952,17 +1919,17 @@ const PayerManagement = () => {
                 id: editForm.id,
                 amount: editForm.amount,
                 date: editForm.date,
-                type: editForm.type as "계좌이체" | "현장납부",
+                type: editForm.type,
                 status: editForm.status as "PAID" | "REFUNDED",
               }
               : {
                 id: "",
                 amount: defaultAmount,
                 date: new Date().toISOString().split("T")[0],
-                type: "계좌이체" as "계좌이체" | "현장납부",
+                type: "BANK_TRANSFER",
               }
           }
-          onSave={async (formData: any) => {
+          onSave={async (formData) => {
             await handleMobileFormSave(formData);
             return {success: true, message: "성공"};
           }}
@@ -2096,8 +2063,9 @@ const PayerManagement = () => {
                               <SelectValue/>
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="계좌이체">계좌이체</SelectItem>
-                              <SelectItem value="현장납부">현장납부</SelectItem>
+                              {PAYMENT_TYPES.map((type) => (
+                                <SelectItem key={type} value={type}>{PAYMENT_TYPE_LABELS[type]}</SelectItem>
+                              ))}
                             </SelectContent>
                           </Select>
                         </td>

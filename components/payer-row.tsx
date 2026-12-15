@@ -4,6 +4,7 @@ import { memo } from "react"
 import { Button } from "@/components/ui/button"
 import { Edit, Check, RefreshCw, X } from "lucide-react"
 import { formatDate } from "@/lib/utils"
+import { PAYMENT_TYPE_LABELS } from "@/lib/payment-types"
 import type { Payer, Business } from "@/lib/interfaces"
 
 interface PayerRowProps {
@@ -78,7 +79,7 @@ const PayerRow = memo(
         </td>
         <td className="p-[11px] align-middle text-center whitespace-nowrap">{getStatusDisplay(payer.status)}</td>
         <td className="p-[11px] align-middle text-center text-xs md:text-sm whitespace-nowrap">
-          {payer.type === "BANK_TRANSFER" ? "계좌이체" : "현장납부"}
+          {PAYMENT_TYPE_LABELS[payer.type]}
         </td>
         <td className="p-[11px] align-middle text-center text-xs md:text-sm whitespace-nowrap">
           {payer.amount ? `${Number(payer.amount).toLocaleString()}원` : "-"}

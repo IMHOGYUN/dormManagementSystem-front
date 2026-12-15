@@ -1,3 +1,5 @@
+import type {PaymentType} from "./payment-types"
+
 export interface Round {
   id: number
   name: string
@@ -23,12 +25,19 @@ export interface DashboardData {
   buildings: Building[]
 }
 
+export interface RoundDashboardData {
+  totalUsers: number
+  medicineUsers: number
+  usageByBuilding: Record<string, Record<string, number>>
+}
+
 export interface StudentInfo {
   name: string
   isPaid: "PAID" | "REFUNDED" | "NONE"
   isAgreed: boolean
   building: string
   roomNumber: string
+  warningCount: number
 }
 
 export interface FridgeApplication {
@@ -54,15 +63,27 @@ export interface Administrator {
   creationDate?: string
 }
 
-export interface Member {
+export const FRIDGE_WARNING_LIMIT = 3
+
+export interface FridgeWarning {
+  warningDate: string
+  memo: string
+}
+
+export interface FridgeWarningStatus {
+  warningCount: number
+  warnings: FridgeWarning[]
+}
+
+export interface Member extends FridgeWarningStatus {
   id: number
+  medicine: boolean
   studentId: string
   name: string
   phone: string
   buildingName: string
   roomNumber: string
   paymentStatus?: string
-  warningCount: number
 }
 
 export interface GroupedApplication {
@@ -82,14 +103,7 @@ export interface Consent {
   agreed: boolean
 }
 
-export interface FridgeApplicationResponse {
-  id: number
-  studentId: string
-  name: string
-  phone: string
-  buildingName: string
-  roomNumber: string
-  warningCount: number
+export interface FridgeApplicationResponse extends Member {
   fridgeApplications: FridgeApplication[]
 }
 
@@ -109,6 +123,6 @@ export interface Payer {
   amount: number
   date: string | null
   status: "PAID" | "REFUNDED"
-  type: "BANK_TRANSFER" | "ON_SITE"
+  type: PaymentType
   businessParticipations?: BusinessParticipation[]
 }

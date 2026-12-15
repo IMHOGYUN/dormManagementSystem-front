@@ -10,19 +10,23 @@ import {Card, CardContent} from "@/components/ui/card"
 import {Alert, AlertDescription} from "@/components/ui/alert"
 import {ChevronLeft, Check, X, RefreshCw} from "lucide-react"
 import {cn} from "@/lib/utils"
+import type {PaymentType} from "@/lib/payment-types"
+import {PaymentTypeButtons} from "@/components/payment-type-buttons"
+
+export interface MobilePayerData {
+  id: string
+  amount: string
+  date: string
+  type: PaymentType
+  status?: "PAID" | "REFUNDED"
+}
 
 interface MobilePayerFormProps {
   mode: "new" | "edit"
   payerId?: number
   payerName?: string
-  initialData?: {
-    id: string
-    amount: string
-    date: string
-    type: "계좌이체" | "현장납부"
-    status?: "PAID" | "REFUNDED"
-  }
-  onSave: (data: any) => Promise<{ success: boolean; message: string }>
+  initialData?: MobilePayerData
+  onSave: (data: MobilePayerData) => Promise<{ success: boolean; message: string }>
   onDelete?: () => Promise<{ success: boolean; message: string }>
   onCancel: () => void
 }
@@ -37,12 +41,12 @@ export default function MobilePayerForm({
                                         }: MobilePayerFormProps) {
   // 기본 납부 금액 변수명 변경: defaultPaymentAmount -> default_amount
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<MobilePayerData>({
     id: initialData?.id || "",
     amount: initialData?.amount || localStorage.getItem("default_amount") || "7000",
     date: initialData?.date || new Date().toISOString().split("T")[0],
-    type: initialData?.type || ("계좌이체" as "계좌이체" | "현장납부"),
-    status: initialData?.status || ("PAID" as "PAID" | "REFUNDED"),
+    type: initialData?.type || "BANK_TRANSFER",
+    status: initialData?.status || "PAID",
   })
 
   const [formErrors, setFormErrors] = useState({
@@ -191,30 +195,13 @@ export default function MobilePayerForm({
 
             <div className="space-y-2">
               <Label>유형 {formErrors.type && <span className="text-red-500">*</span>}</Label>
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  type="button"
-                  variant={formData.type === "계좌이체" ? "default" : "outline"}
-                  onClick={() => {
-                    setFormData({...formData, type: "계좌이체"})
-                    if (formErrors.type) setFormErrors({...formErrors, type: false})
-                  }}
-                  className="w-full"
-                >
-                  계좌이체
-                </Button>
-                <Button
-                  type="button"
-                  variant={formData.type === "현장납부" ? "default" : "outline"}
-                  onClick={() => {
-                    setFormData({...formData, type: "현장납부"})
-                    if (formErrors.type) setFormErrors({...formErrors, type: false})
-                  }}
-                  className="w-full"
-                >
-                  현장납부
-                </Button>
-              </div>
+              <PaymentTypeButtons
+                value={formData.type}
+                onChange={(type) => {
+                  setFormData({...formData, type})
+                  if (formErrors.type) setFormErrors({...formErrors, type: false})
+                }}
+              />
               {formErrors.type && <p className="text-red-500 text-xs">유형을 선택해주세요</p>}
             </div>
 

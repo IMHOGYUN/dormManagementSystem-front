@@ -19,7 +19,7 @@ import {UserProfile} from "@/components/user-profile"
 import {get} from "./lib/api-client"
 import {API_PATHS} from "@/lib/api-config"
 import {findCurrentRound, getUsageStatus, initializeNotification} from "@/lib/utils"
-import type {Round, Building, DashboardData} from "@/lib/interfaces"
+import type {Round, Building, DashboardData, RoundDashboardData} from "@/lib/interfaces"
 
 import {NotificationProvider, useNotification} from "@/components/contexts/NotificationContext"
 import {Notification} from "@/components/contexts/NotificationComponent"
@@ -78,6 +78,8 @@ export default function Dashboard() {
   //const [현재 상태(초기 상태값이 할당), 상태 값 변경 함수] = useState(초기 상태값)
   const [activeMenu, setActiveMenu] = useState("대시보드")
   const [dashboardData, setDashboardData] = useState<DashboardData>({totalPayers: 0, buildings: []})
+  const [roundData, setRoundData] = useState<RoundDashboardData | null>(null)
+  const [request, setRequest] = useState<{round: Round | null, refresh: boolean} | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
@@ -109,196 +111,69 @@ export default function Dashboard() {
     return currentMonth === 11 || currentMonth === 0;
   };
 
-  // 총 이용자 수를 계산
-  const calculateTotalUsers = () => {
-    return dashboardData.buildings.reduce((total, building) => {
-      let buildingTotal = 0
-      if (building.fridgeUsage) buildingTotal += building.fridgeUsage
-      if (building.freezerUsage) buildingTotal += building.freezerUsage
-      if (building.integratedUsage) buildingTotal += building.integratedUsage
-      return total + buildingTotal
-    }, 0)
-  }
+  // 약품 신청자를 제외한 회차별 이용자 수를 학번당 한 번씩 집계한다.
+  const calculateTotalUsers = () => roundData?.totalUsers ?? 0
 
-  // 회차 선택 시 건물별 이용자 수를 가져오는 함수
-  const fetchBuildingUsageByRound = async (roundId: number) => {
-    try {
+  useEffect(() => {
+    if (activeMenu !== "대시보드") {
+      setRequest(null)
+      return
+    }
+
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const loadDashboard = async () => {
       setIsLoading(true)
       setBuildingDataLoaded(false)
+      setError(null)
 
-      // API 호출 - 응답은 { "1": { "FREEZER": 18, "REFRIGERATOR": 43 }, ... } 형식
-      const data = await get<Record<string, Record<string, number>>>(
-        `${API_PATHS.ROUNDS}/fridgeApplications/${roundId}`,
-      )
+      try {
+        // 최초 진입 시 회차를 선택하고, 새로고침 시에는 선택한 회차를 유지한다.
+        const [data, rounds] = await Promise.all([
+          !request || request.refresh ? get<DashboardData>(API_PATHS.DASHBOARD) : null,
+          !request ? get<Round[]>(API_PATHS.ROUNDS) : null,
+        ])
+        if (cancelled) return
 
-      if (data && typeof data === "object") {
-        // 데이터가 예상 형식인 경우 바로 사용
-        updateBuildingUsage(data)
-      } else {
-        console.error("Unexpected data format:", data)
-        // 오류 메시지를 표시하지 않고 빈 데이터로 처리
-        updateBuildingUsage({})
-      }
-    } catch (error) {
-      console.error("건물별 이용자 수 조회 중 오류:", error)
-      // 오류 메시지를 표시하지 않고 빈 데이터로 처리
-      updateBuildingUsage({})
-    } finally {
-      setIsLoading(false)
-      // 데이터 로딩이 완료되었음을 표시
-      setTimeout(() => {
-        setBuildingDataLoaded(true)
-      }, 100) // 약간의 지연을 두어 상태 업데이트가 UI에 반영되도록 함
-    }
-  }
-
-  // 건물별 이용자 수 업데이트 함수
-  const updateBuildingUsage = (usageData: Record<string, Record<string, number>>) => {
-    // 현재 상태의 dashboardData를 직접 참조하지 않고 함수형 업데이트 사용
-    setDashboardData((prevData) => {
-      // 기존 건물 데이터 복사
-      const updatedBuildings = [...prevData.buildings]
-
-      // 모든 건물의 이용자 수를 0으로 초기
-      updatedBuildings.forEach((building, index) => {
-        updatedBuildings[index] = {
-          ...building,
-          fridgeUsage: 0,
-          freezerUsage: 0,
-          integratedUsage: 0,
+        let round = request?.round ?? null
+        if (rounds) {
+          rounds.sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime())
+          round = findCurrentRound(rounds) ?? rounds[0] ?? null
         }
-      })
 
-      // API 응답에 포함된 건물의 이용자 수 업데이트
-      updatedBuildings.forEach((building, index) => {
-        if (building.id && usageData[building.id.toString()]) {
-          const buildingUsage = usageData[building.id.toString()]
+        const usage = round
+          ? await get<RoundDashboardData>(API_PATHS.ROUND_DASHBOARD(round.id))
+          : {totalUsers: 0, medicineUsers: 0, usageByBuilding: {}}
+        if (cancelled) return
 
-          updatedBuildings[index] = {
-            ...building,
-            fridgeUsage: buildingUsage["REFRIGERATOR"] || 0,
-            freezerUsage: buildingUsage["FREEZER"] || 0,
-            integratedUsage: buildingUsage["COMBINED"] || 0,
-          }
+        if (!usage?.usageByBuilding || typeof usage.totalUsers !== "number") {
+          throw new Error("대시보드 집계 응답이 올바르지 않습니다.")
         }
-      })
 
-      // 새로운 대시보드 데이터 반환
-      return {
-        totalPayers: prevData.totalPayers, // 기존 totalPayers 값 유지
-        buildings: updatedBuildings,
+        // 건물 목록과 회차별 집계가 모두 도착하면 한 번에 반영한다.
+        if (data) setDashboardData({totalPayers: data.totalPayers || 0, buildings: data.buildings || []})
+        if (rounds) setRounds(rounds)
+        setSelectedRound(round)
+        setRoundData(usage)
+        setLoadTime(new Date())
+      } catch (error) {
+        if (cancelled) return
+        console.error("대시보드 조회 실패", error)
+        setError("대시보드 정보를 불러오지 못했습니다.")
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false)
+          timer = setTimeout(() => setBuildingDataLoaded(true), 100)
+        }
       }
-    })
-
-    // 로딩 시간 업데이트
-    setLoadTime(new Date())
-  }
-
-  // 컴포넌트 마운트 시 회차 목록 가져오기
-  useEffect(() => {
-    if (activeMenu === "대시보드") {
-      // Create a function that doesn't return a Promise
-      const loadRounds = () => {
-        setIsLoading(true)
-        setBuildingDataLoaded(false)
-
-        get<Round[]>(API_PATHS.ROUNDS)
-          .then((data) => {
-            // 시작일 기준으로 정렬 (빠른순)
-            const sortedRounds = data.sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime())
-            setRounds(sortedRounds)
-
-            // 현재 날짜의 회차 찾기
-            const currentDate = new Date()
-            const currentRound = findCurrentRound(sortedRounds, currentDate)
-
-            if (currentRound) {
-              setSelectedRound(currentRound)
-              return get<Record<string, Record<string, number>>>(
-                `${API_PATHS.ROUNDS}/fridgeApplications/${currentRound.id}`,
-              )
-            } else if (sortedRounds.length > 0) {
-              // 현재 날짜의 회차가 없으면 첫 번째 회차 선택
-              setSelectedRound(sortedRounds[0])
-              return get<Record<string, Record<string, number>>>(
-                `${API_PATHS.ROUNDS}/fridgeApplications/${sortedRounds[0].id}`,
-              )
-            }
-            return null
-          })
-          .then((usageData) => {
-            if (usageData && typeof usageData === "object") {
-              updateBuildingUsage(usageData)
-            }
-          })
-          .catch((error) => {
-            console.error("Error fetching rounds or usage data:", error)
-          })
-          .finally(() => {
-            setIsLoading(false)
-            // 데이터 로딩이 완료되었음을 표시
-            setTimeout(() => {
-              setBuildingDataLoaded(true)
-            }, 100) // 약간의 지연을 두어 상태 업데이트가 UI에 반영되도록 함
-          })
-      }
-
-      // Call the function without returning its result
-      loadRounds()
     }
-  }, [activeMenu])
 
-  // Fetch dashboard data from API
-  useEffect(() => {
-    if (activeMenu === "대시보드") {
-      // Create a function that doesn't return a Promise
-      const loadDashboardData = () => {
-        setIsLoading(true)
-        setBuildingDataLoaded(false)
-
-        get<DashboardData>(API_PATHS.DASHBOARD)
-          .then((data) => {
-            if (data && data.buildings) {
-              // API 응답에 맞게 데이터 포맷팅
-              const formattedData: DashboardData = {
-                totalPayers: data.totalPayers || 0,
-                buildings: data.buildings.map((building: any) => ({
-                  ...building,
-                  fridgeUsage: 0,
-                  freezerUsage: 0,
-                  integratedUsage: 0,
-                })),
-              }
-
-              setDashboardData(formattedData)
-              setError(null)
-            } else {
-              console.error("API call failed or returned invalid data")
-              // 기본 대시보드 데이터 설정
-              setDashboardData({
-                totalPayers: 0,
-                buildings: [],
-              })
-            }
-          })
-          .catch((fetchError) => {
-            console.error("Error fetching from API:", fetchError)
-            // 기본 대시보드 데이터 설정
-            setDashboardData({
-              totalPayers: 0,
-              buildings: [],
-            })
-          })
-          .finally(() => {
-            setIsLoading(false)
-            setLoadTime(new Date())
-          })
-      }
-
-      // Call the function without returning its result
-      loadDashboardData()
+    void loadDashboard()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
     }
-  }, [activeMenu])
+  }, [activeMenu, request])
 
   // Close sidebar when screen size becomes smaller
   useEffect(() => {
@@ -354,26 +229,27 @@ export default function Dashboard() {
 
   // 건물 타입에 따라 표시할 슬롯과 사용량 결정
   const getBuildingDisplayData = (building: Building) => {
+    const usage = roundData?.usageByBuilding[building.id]
     switch (building.type) {
       case "REFRIGERATOR":
         return {
           type: "single",
           slots: building.fridgeSlots,
-          usage: building.fridgeUsage || 0,
+          usage: usage?.REFRIGERATOR || 0,
           label: "냉장",
         }
       case "FREEZER":
         return {
           type: "single",
           slots: building.freezerSlots,
-          usage: building.freezerUsage || 0,
+          usage: usage?.FREEZER || 0,
           label: "냉동",
         }
       case "COMBINED":
         return {
           type: "single",
           slots: building.integratedSlots,
-          usage: building.integratedUsage || 0,
+          usage: usage?.COMBINED || 0,
           label: "통합",
         }
       case "ALL":
@@ -381,9 +257,9 @@ export default function Dashboard() {
         return {
           type: "dual",
           fridgeSlots: building.fridgeSlots,
-          fridgeUsage: building.fridgeUsage || 0,
+          fridgeUsage: usage?.REFRIGERATOR || 0,
           freezerSlots: building.freezerSlots,
-          freezerUsage: building.freezerUsage || 0,
+          freezerUsage: usage?.FREEZER || 0,
         }
       default:
         return {
@@ -430,57 +306,7 @@ export default function Dashboard() {
 
   // 대시보드 데이터 새로고침 함수
   const refreshDashboardData = () => {
-    if (isLoading) return // 이미 로딩 중이면 중복 요청 방지
-
-    setIsLoading(true)
-    setBuildingDataLoaded(false)
-
-    // Get dashboard data
-    get<DashboardData>(API_PATHS.DASHBOARD)
-      .then((data) => {
-        if (data && data.buildings) {
-          // API 응답에 맞게 데이터 포맷팅
-          const formattedData: DashboardData = {
-            totalPayers: data.totalPayers || 0,
-            buildings: data.buildings.map((building: any) => ({
-              ...building,
-              fridgeUsage: 0,
-              freezerUsage: 0,
-              integratedUsage: 0,
-            })),
-          }
-
-          setDashboardData(formattedData)
-          setError(null)
-
-          // 선택된 회차에 대한 건물 이용 데이터 가져오기
-          if (selectedRound) {
-            return get<Record<string, Record<string, number>>>(
-              `${API_PATHS.ROUNDS}/fridgeApplications/${selectedRound.id}`,
-            )
-          }
-        } else {
-          console.error("API call failed during refresh or returned invalid data")
-        }
-        return null
-      })
-      .then((usageData) => {
-        if (usageData && typeof usageData === "object") {
-          updateBuildingUsage(usageData)
-        }
-      })
-      .catch((err) => {
-        console.error("Error refreshing dashboard data:", err)
-      })
-      .finally(() => {
-        setIsLoading(false)
-        setLoadTime(new Date()) // 로딩 시간 업데이트
-
-        // 데���터 로딩이 완료되었음을 표시
-        setTimeout(() => {
-          setBuildingDataLoaded(true)
-        }, 100) // 약간의 지연을 두어 상태 업데이트가 UI에 반영되도록 함
-      })
+    if (!isLoading) setRequest({round: selectedRound, refresh: true})
   }
 
   // renderContent 함수에 냉장고 관리 케이스 제거
@@ -526,8 +352,7 @@ export default function Dashboard() {
                         onValueChange={(value) => {
                           const round = rounds.find((r) => r.id?.toString() === value)
                           if (round) {
-                            setSelectedRound(round)
-                            fetchBuildingUsageByRound(round.id)
+                            setRequest({round, refresh: false})
                           }
                         }}
                       >

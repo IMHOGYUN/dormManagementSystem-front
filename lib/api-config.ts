@@ -40,6 +40,7 @@ export const API_PATHS = {
   // 회차
   ROUNDS: "/api/v1/rounds",
   ROUNDS_BY_ID: (id: number | string) => `/api/v1/rounds/${id}`,
+  ROUND_DASHBOARD: (id: number | string) => `/api/v1/rounds/${id}/dashboard`,
   ROUNDS_FRIDGE_APPLICATIONS: (id: number | string) => `/api/v1/rounds/fridgeApplications/${id}`,
 
   // 관리자

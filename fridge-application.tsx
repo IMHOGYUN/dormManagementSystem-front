@@ -10,7 +10,7 @@ import {Alert, AlertDescription} from "@/components/ui/alert"
 import {AlertCircle, CheckCircle, Loader2} from "lucide-react"
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select"
 import {API_PATHS} from "@/lib/api-config"
-import type {Building, DashboardData, FridgeApplication, Round, StudentInfo} from "@/lib/interfaces"
+import {FRIDGE_WARNING_LIMIT, type Building, type DashboardData, type FridgeApplication, type Round, type StudentInfo} from "@/lib/interfaces"
 import {
   getAgreementStatusColor,
   getAgreementStatusText,
@@ -35,6 +35,7 @@ export default function RefrigeratorApplication() {
   const [lastSearchedId, setLastSearchedId] = useState("") // 마지막으로 검색한 학번 저장
   const [displayedStudentId, setDisplayedStudentId] = useState("")
   const [userData, setUserData] = useState<StudentInfo | null>(null)
+  const warningLimitReached = (userData?.warningCount ?? 0) >= FRIDGE_WARNING_LIMIT
   const [applicationType, setApplicationType] = useState<string | null>(null)
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -345,6 +346,7 @@ export default function RefrigeratorApplication() {
             isAgreed: false,
             building: "-",
             roomNumber: "-",
+            warningCount: 0,
           }
 
           setUserData(defaultInfo)
@@ -430,6 +432,7 @@ export default function RefrigeratorApplication() {
             isAgreed: response.defaultInfo.isAgreed,
             building: response.defaultInfo.building || "건물 정보 없음",
             roomNumber: response.defaultInfo.roomNumber || "호실 정보 없음",
+            warningCount: response.defaultInfo.warningCount ?? 0,
           }
 
           setUserData(studentInfo)
@@ -524,6 +527,9 @@ export default function RefrigeratorApplication() {
 
   // handleSubmit 함수 수정 - 마감 체크 로직 개선
   const handleSubmit = async (forceSubmit = false) => {
+    // 마감 인원 초과 신청도 경고 제한을 우회할 수 없다.
+    if (warningLimitReached) return
+
     if (!userData) {
       setError("납부자 정보를 먼저 조회해주세요.")
       return
@@ -602,6 +608,7 @@ export default function RefrigeratorApplication() {
               isAgreed: dataResponse.defaultInfo.isAgreed,
               building: dataResponse.defaultInfo.building,
               roomNumber: dataResponse.defaultInfo.roomNumber,
+              warningCount: dataResponse.defaultInfo.warningCount ?? 0,
             }
             setUserData(studentInfo)
 
@@ -630,7 +637,13 @@ export default function RefrigeratorApplication() {
       }
     } catch (error) {
       console.error("Error submitting application:", error)
-      setError("서버 연결 중 오류가 발생했습니다.")
+      if (error instanceof Error && error.message.includes("경고가 3회 이상 누적")) {
+        // 조회 후 다른 관리자가 경고를 추가했다면 최신 횟수를 표시한다.
+        setIsSubmitted(false)
+        await fetchStudentDetail(displayedStudentId)
+      } else {
+        setError("서버 연결 중 오류가 발생했습니다.")
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -638,7 +651,7 @@ export default function RefrigeratorApplication() {
 
   // 버튼 비활성화 조건 수정
   const isButtonDisabled =
-    !userData || userData.isPaid !== "PAID" || !userData.isAgreed || !applicationType || isSubmitting
+    !userData || warningLimitReached || userData.isPaid !== "PAID" || !userData.isAgreed || !applicationType || isSubmitting
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
@@ -986,7 +999,21 @@ export default function RefrigeratorApplication() {
               </div>
             </CardContent>
             <CardFooter className="flex flex-col gap-2">
-              <Button onClick={() => handleSubmit()} className="w-full" disabled={isButtonDisabled || !selectedRound}>
+              {warningLimitReached && (
+                <Alert id="warning-limit" variant="destructive" className="bg-red-50">
+                  <AlertCircle className="h-4 w-4"/>
+                  <AlertDescription>
+                    경고가 {userData.warningCount}회 누적되어 냉장고 신청과 연장이 제한됩니다.
+                    냉장고 관리에서 경고 내역을 확인해주세요.
+                  </AlertDescription>
+                </Alert>
+              )}
+              <Button
+                onClick={() => handleSubmit()}
+                className="w-full"
+                disabled={isButtonDisabled || !selectedRound}
+                aria-describedby={warningLimitReached ? "warning-limit" : undefined}
+              >
                 {isSubmitting ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin"/>
@@ -998,7 +1025,7 @@ export default function RefrigeratorApplication() {
                   "반영하기"
                 )}
               </Button>
-              {(isButtonDisabled || !selectedRound) && userData && (
+              {(isButtonDisabled || !selectedRound) && userData && !warningLimitReached && (
                 <div className="w-full text-sm text-red-500 text-center">
                   {userData.isPaid !== "PAID" && "납부 상태가 확인되지 않았습니다. 납부 후 신청해주세요."}
                   {userData.isPaid === "PAID" &&
@@ -1030,6 +1057,7 @@ export default function RefrigeratorApplication() {
               취소
             </Button>
             <Button
+              disabled={warningLimitReached}
               onClick={() => {
                 setShowClosedDialog(false)
                 handleSubmit(true) // 강제 제출
