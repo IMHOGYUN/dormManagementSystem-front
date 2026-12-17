@@ -1,6 +1,6 @@
 "use client"
 
-import {useState, type FormEvent} from "react"
+import {useEffect, useRef, useState, type FormEvent} from "react"
 import {formatInTimeZone} from "date-fns-tz"
 import {AlertTriangle, Trash2} from "lucide-react"
 import {Button} from "@/components/ui/button"
@@ -8,7 +8,7 @@ import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, Di
 import {Input} from "@/components/ui/input"
 import {Label} from "@/components/ui/label"
 import {Textarea} from "@/components/ui/textarea"
-import {ApiError, del, post} from "@/lib/api-client"
+import {del, post} from "@/lib/api-client"
 import {API_PATHS} from "@/lib/api-config"
 import {FRIDGE_WARNING_LIMIT, type FridgeWarningStatus, type Member} from "@/lib/interfaces"
 import {handleSuccess} from "@/lib/utils"
@@ -26,18 +26,19 @@ interface Props {
   onClose: () => void
   // 경고 추가가 끝났을 때: 부모가 상태를 반영하고 다이얼로그를 닫는다.
   onSaved: (status: FridgeWarningStatus) => void
-  // 경고를 삭제했을 때: 다이얼로그는 열어 둔 채 상태만 반영한다.
-  onChanged: (status: FridgeWarningStatus) => void
-  // 다른 관리자가 먼저 변경한 경우 목록을 다시 불러온다.
+  // 경고를 삭제한 뒤: 삭제 API는 응답 본문이 없으므로 목록을 다시 불러와 경고 내역을 갱신한다.
   onReload: () => Promise<void>
 }
 
-export default function FridgeWarningDialog({member, action, onClose, onSaved, onChanged, onReload}: Props) {
+export default function FridgeWarningDialog({member, action, onClose, onSaved, onReload}: Props) {
   const [warningDate, setWarningDate] = useState(() => formatInTimeZone(new Date(), "Asia/Seoul", "yyyy-MM-dd"))
   const [memo, setMemo] = useState("")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
+  const [deleted, setDeleted] = useState(false)
+  // 기존 경고 삭제는 호출할 때마다 1건씩 줄어들므로, 상태가 반영되기 전의 연속 클릭도 막는다.
+  const deletingRef = useRef(false)
   const adding = action === "increase"
   const history = action === "history"
   // 경고를 추가하면 한도에 도달하거나, 이미 한도에 도달한 경우 신청 제한을 안내한다.
@@ -62,26 +63,34 @@ export default function FridgeWarningDialog({member, action, onClose, onSaved, o
     }
   }
 
-  const handleDelete = async () => {
-    if (!deleteTarget || saving) return
+  // 경고를 모두 삭제하면 더 보여 줄 내역이 없으므로 닫는다.
+  useEffect(() => {
+    if (deleted && member.warningCount === 0) onClose()
+  }, [deleted, member.warningCount, onClose])
 
+  const handleDelete = async () => {
+    if (!deleteTarget || deletingRef.current) return
+    if (deleteTarget.kind === "legacy" && member.legacyWarningCount === 0) return
+
+    deletingRef.current = true
     setSaving(true)
     setError("")
     try {
-      const status = deleteTarget.kind === "record"
-        ? await del<FridgeWarningStatus>(API_PATHS.FRIDGE_WARNING(member.id, deleteTarget.warning.id))
-        : await del<FridgeWarningStatus>(API_PATHS.FRIDGE_LEGACY_WARNING(member.id))
+      // 삭제 API는 204(본문 없음)를 반환하고, 이미 삭제된 경고여도 성공으로 처리된다.
+      if (deleteTarget.kind === "record") {
+        await del<void>(API_PATHS.FRIDGE_WARNING(member.id, deleteTarget.warning.id))
+      } else {
+        await del<void>(API_PATHS.FRIDGE_LEGACY_WARNING(member.id))
+      }
       setDeleteTarget(null)
-      onChanged(status)
-      handleSuccess(`${member.name}님의 경고가 ${status.warningCount}회로 변경되었습니다.`)
+      // 목록을 다시 불러오는 동안에도 삭제 버튼을 비활성화해 둔다.
+      await onReload()
+      setDeleted(true)
+      handleSuccess(`${member.name}님의 경고를 삭제했습니다.`)
     } catch (err) {
       setError(err instanceof Error ? err.message : "경고를 삭제하지 못했습니다. 다시 시도해주세요.")
-      // 이미 삭제된 경고(404)나 남은 기존 경고가 없는 경우(409): 다른 관리자가 먼저 변경했으므로 최신 내역을 다시 불러온다.
-      if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
-        setDeleteTarget(null)
-        await onReload()
-      }
     } finally {
+      deletingRef.current = false
       setSaving(false)
     }
   }
@@ -99,7 +108,7 @@ export default function FridgeWarningDialog({member, action, onClose, onSaved, o
       size="icon"
       className="h-7 w-7 text-muted-foreground hover:text-red-600"
       aria-label={label}
-      disabled={saving}
+      disabled={saving || (target.kind === "legacy" && member.legacyWarningCount === 0)}
       onClick={() => {
         setError("")
         setDeleteTarget(target)

@@ -623,11 +623,6 @@ export default function FridgeManagement() {
             updateWarnings(warningDialogMember, status)
             setWarningDialog(null)
           }}
-          onChanged={(status) => {
-            updateWarnings(warningDialogMember, status)
-            // 경고를 모두 삭제하면 더 보여 줄 내역이 없으므로 닫는다.
-            if (status.warningCount === 0) setWarningDialog(null)
-          }}
           onReload={() => fetchApplications(true, false)}
         />
       )}
