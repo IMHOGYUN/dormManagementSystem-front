@@ -71,12 +71,18 @@ export interface Administrator {
 export const FRIDGE_WARNING_LIMIT = 3
 
 export interface FridgeWarning {
+  // 삭제 API에 넘길 경고 ID
+  id: number
   warningDate: string
   memo: string
 }
 
 export interface FridgeWarningStatus {
+  // 전체 경고 수 (기존 숫자 경고 + 신규 기록 경고)
   warningCount: number
+  // 날짜·메모 기록이 없는 기존 경고 수
+  legacyWarningCount: number
+  // 최근에 등록한 순서
   warnings: FridgeWarning[]
 }
 

@@ -32,7 +32,7 @@ import {
 } from "@/lib/interfaces"
 import {getApplicationTypeText, handleError, handleSuccess} from "@/lib/utils"
 import {Switch} from "@/components/ui/switch"
-import {get, del, post} from "@/lib/api-client"
+import {get, del} from "@/lib/api-client"
 import {API_PATHS} from "@/lib/api-config"
 import FridgeRow from "@/components/fridge-row"
 import FridgeWarningDialog, {type WarningAction} from "@/components/fridge-warning-dialog"
@@ -46,7 +46,8 @@ const hasApplicationOrWarning = (group: GroupedApplication) =>
 export default function FridgeManagement() {
   // 상태 관리
   const [groupedApplications, setGroupedApplications] = useState<GroupedApplication[]>([])
-  const [warningDialog, setWarningDialog] = useState<{member: Member; action: WarningAction} | null>(null)
+  // 다이얼로그는 회원 ID만 기억하고, 표시할 회원 정보는 목록에서 찾아 경고 변경이 바로 반영되게 한다.
+  const [warningDialog, setWarningDialog] = useState<{memberId: number; action: WarningAction} | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -72,7 +73,7 @@ export default function FridgeManagement() {
   const tableContainerRef = useRef<HTMLDivElement>(null)
 
   // 데이터 로드
-  const fetchApplications = useCallback(async (isRefresh = false) => {
+  const fetchApplications = useCallback(async (isRefresh = false, notify = isRefresh) => {
     if (isRefresh) {
       setIsRefreshing(true)
     } else {
@@ -115,7 +116,7 @@ export default function FridgeManagement() {
       processApplications(data, filteredRounds, mockBuildings)
 
       // 새로고침이 완료되면 성공 메시지 표시
-      if (isRefresh) {
+      if (notify) {
         handleSuccess("새로고침되었습니다.")
       }
     } catch (err) {
@@ -128,7 +129,7 @@ export default function FridgeManagement() {
   }, [])
 
   const openWarningDialog = useCallback((member: Member, action: WarningAction) => {
-    setWarningDialog({member, action})
+    setWarningDialog({memberId: member.id, action})
   }, [])
 
   const updateWarnings = useCallback((member: Member, status: FridgeWarningStatus) => {
@@ -140,15 +141,10 @@ export default function FridgeManagement() {
     )
   }, [])
 
-  const decreaseWarning = useCallback(async (member: Member) => {
-    try {
-      const status = await post<FridgeWarningStatus>(`${API_PATHS.FRIDGE}/${member.id}/warningCount/decrease`, null)
-      updateWarnings(member, status)
-      handleSuccess("경고 감소가 성공적으로 반영되었습니다.")
-    } catch (err) {
-      handleError(err, "경고 감소")
-    }
-  }, [updateWarnings])
+  // 목록에서 사라진 회원(마지막 신청과 경고가 모두 삭제됨)이면 다이얼로그를 표시하지 않는다.
+  const warningDialogMember = warningDialog
+    ? groupedApplications.find((group) => group.member.id === warningDialog.memberId)?.member
+    : undefined
 
   // 신청 데이터 처리 및 그룹화
   const processApplications = useCallback(
@@ -175,6 +171,7 @@ export default function FridgeManagement() {
           roomNumber: item.roomNumber,
           warningCount: item.warningCount,
           warnings: item.warnings ?? [],
+          legacyWarningCount: item.legacyWarningCount ?? Math.max(item.warningCount - (item.warnings?.length ?? 0), 0),
         }
 
         // 그룹화된 데이터 초기화
@@ -594,7 +591,6 @@ export default function FridgeManagement() {
                       getDisplayRounds={getDisplayRounds}
                       onOpenDeleteDialog={handleOpenDeleteDialog}
                       onOpenWarningDialog={openWarningDialog}
-                      onDecreaseWarning={decreaseWarning}
                     />
                   ))}
                   </tbody>
@@ -618,15 +614,21 @@ export default function FridgeManagement() {
         </CardContent>
       </Card>
 
-      {warningDialog && (
+      {warningDialogMember && warningDialog && (
         <FridgeWarningDialog
-          member={warningDialog.member}
+          member={warningDialogMember}
           action={warningDialog.action}
           onClose={() => setWarningDialog(null)}
           onSaved={(status) => {
-            updateWarnings(warningDialog.member, status)
+            updateWarnings(warningDialogMember, status)
             setWarningDialog(null)
           }}
+          onChanged={(status) => {
+            updateWarnings(warningDialogMember, status)
+            // 경고를 모두 삭제하면 더 보여 줄 내역이 없으므로 닫는다.
+            if (status.warningCount === 0) setWarningDialog(null)
+          }}
+          onReload={() => fetchApplications(true, false)}
         />
       )}
 

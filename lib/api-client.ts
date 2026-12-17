@@ -6,6 +6,14 @@ import {getAccessToken, logout} from "@/lib/auth"
 // 1. HttpMethod 타입 정의 추가
 type HttpMethod = "GET" | "POST" | "PUT" | "DELETE"
 
+// 서버 오류 응답: 화면에서 상태 코드나 오류 코드에 따라 처리할 수 있도록 함께 담는다.
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
+    super(message)
+    this.name = "ApiError"
+  }
+}
+
 // 2. 기본 request 함수 구현
 async function request<T>(method: HttpMethod, path: string, data?: any, isRetry = false): Promise<T> {
   if (isV0Preview()) {
@@ -37,6 +45,7 @@ async function request<T>(method: HttpMethod, path: string, data?: any, isRetry 
   // 기존 응답 처리 로직
   if (!response.ok) {
     let errorMessage = `API 호출 실패: ${response.status}`
+    let errorCode: string | undefined
 
     try {
       const contentType = response.headers.get("content-type")
@@ -48,6 +57,7 @@ async function request<T>(method: HttpMethod, path: string, data?: any, isRetry 
         if (responseText) {
           const errorData = JSON.parse(responseText)
           errorMessage = errorData.message || errorMessage
+          errorCode = errorData.code
         }
       } else {
         // JSON이 아닌 경우 텍스트로 읽기
@@ -61,7 +71,7 @@ async function request<T>(method: HttpMethod, path: string, data?: any, isRetry 
       console.error("Error parsing response:", parseError)
     }
 
-    throw new Error(errorMessage)
+    throw new ApiError(errorMessage, response.status, errorCode)
   }
 
   // 204 No Content 응답 처리

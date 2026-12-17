@@ -17,7 +17,6 @@ interface FridgeRowProps {
   getDisplayRounds: (item: GroupedApplication) => Round[]
   onOpenDeleteDialog: (member: Member, application: FridgeApplication | null) => void
   onOpenWarningDialog: (member: Member, action: WarningAction) => void
-  onDecreaseWarning: (member: Member) => void
 }
 
 const FridgeRow = memo(
@@ -29,7 +28,6 @@ const FridgeRow = memo(
     getDisplayRounds,
     onOpenDeleteDialog,
     onOpenWarningDialog,
-    onDecreaseWarning,
   }: FridgeRowProps) => {
     // 경고 수준에 따른 배경색 클래스 결정
     const warningBgClass = getWarningBgClass(item.member.warningCount)
@@ -94,13 +92,6 @@ const FridgeRow = memo(
                 >
                   <AlertTriangle className="h-3.5 w-3.5 mr-2" />
                   <span>경고 추가</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => onDecreaseWarning(item.member)}
-                  disabled={item.member.warningCount <= 0}
-                >
-                  <AlertTriangle className="h-3.5 w-3.5 mr-2" />
-                  <span>경고 감소</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onSelect={() => openWarning("history")}
