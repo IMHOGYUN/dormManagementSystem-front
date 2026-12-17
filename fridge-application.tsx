@@ -10,6 +10,7 @@ import {Alert, AlertDescription} from "@/components/ui/alert"
 import {AlertCircle, CheckCircle, Loader2} from "lucide-react"
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select"
 import {Checkbox} from "@/components/ui/checkbox"
+import FridgeWarningTable from "@/components/fridge-warning-table"
 import {API_PATHS} from "@/lib/api-config"
 import {FRIDGE_WARNING_LIMIT, type Building, type DashboardData, type FridgeApplication, type Round, type StudentInfo} from "@/lib/interfaces"
 import {
@@ -370,6 +371,8 @@ export default function RefrigeratorApplication() {
             building: "-",
             roomNumber: "-",
             warningCount: 0,
+            legacyWarningCount: 0,
+            warnings: [],
           }
 
           setUserData(defaultInfo)
@@ -457,6 +460,8 @@ export default function RefrigeratorApplication() {
             building: response.defaultInfo.building || "건물 정보 없음",
             roomNumber: response.defaultInfo.roomNumber || "호실 정보 없음",
             warningCount: response.defaultInfo.warningCount ?? 0,
+            legacyWarningCount: response.defaultInfo.legacyWarningCount ?? 0,
+            warnings: response.defaultInfo.warnings ?? [],
           }
 
           setUserData(studentInfo)
@@ -637,6 +642,8 @@ export default function RefrigeratorApplication() {
               building: dataResponse.defaultInfo.building,
               roomNumber: dataResponse.defaultInfo.roomNumber,
               warningCount: dataResponse.defaultInfo.warningCount ?? 0,
+              legacyWarningCount: dataResponse.defaultInfo.legacyWarningCount ?? 0,
+              warnings: dataResponse.defaultInfo.warnings ?? [],
             }
             setUserData(studentInfo)
 
@@ -1066,12 +1073,20 @@ export default function RefrigeratorApplication() {
                   {/* Alert 기본 아이콘 배치는 한 줄 설명에서 위로 치우치므로 flex로 세로 중앙을 맞춘다. */}
                   <AlertDescription className="flex items-center gap-2">
                     <AlertCircle className="h-4 w-4 shrink-0"/>
-                    <span>
-                      경고가 {userData.warningCount}회 누적되어 냉장고 신청이 제한됩니다.
-                      냉장고 관리에서 경고 내역을 확인해주세요.
-                    </span>
+                    <span>경고가 {userData.warningCount}회 누적되어 냉장고 신청이 제한됩니다.</span>
                   </AlertDescription>
                 </Alert>
+              )}
+              {warningLimitReached && (
+                // 제한 사유를 바로 확인할 수 있도록 경고 내역을 읽기 전용으로 보여 준다.
+                <div className="w-full space-y-2">
+                  <p className="text-sm font-medium">경고 내역</p>
+                  <FridgeWarningTable
+                    warningCount={userData.warningCount}
+                    legacyWarningCount={userData.legacyWarningCount}
+                    warnings={userData.warnings}
+                  />
+                </div>
               )}
               <Button
                 onClick={() => handleSubmit()}

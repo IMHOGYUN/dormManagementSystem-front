@@ -41,6 +41,9 @@ export interface StudentInfo {
   building: string
   roomNumber: string
   warningCount: number
+  // 신청 제한 안내에 함께 보여 줄 경고 내역
+  legacyWarningCount: number
+  warnings: FridgeWarning[]
 }
 
 export interface FridgeApplication {
