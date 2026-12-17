@@ -168,6 +168,7 @@ export function getMockData<T>(path: string): T {
         defaultInfo: {
           name: "기본사용자",
           isPaid: "PAID",
+          medicineEligible: false,
           isAgreed: true,
           building: "이룸관(여)",
           roomNumber: "101호",
@@ -201,7 +202,7 @@ export function getMockData<T>(path: string): T {
 function saveMockData<T>(path: string, data: any): T {
   // 특별한 경로 처리 (예: 냉장고 신청)
   if (path === "/api/fridge") {
-    const {roundId, studentId, type} = data
+    const {roundId, studentId, type, medicine = false} = data
     const fridgeData = getStoredMockData("fridge")
 
     // 학번에 해당하는 데이터가 없으면 기본 데이터로 초기화
@@ -221,11 +222,13 @@ function saveMockData<T>(path: string, data: any): T {
     if (existingAppIndex >= 0) {
       // 기존 신청 정보 업데이트
       fridgeData[studentId].fridgeApplyInfo[existingAppIndex].type = type
+      fridgeData[studentId].fridgeApplyInfo[existingAppIndex].medicine = medicine
     } else {
       // 새 신청 정보 추가
       const newApp = {
         id: fridgeData[studentId].fridgeApplyInfo.length + 1,
         type,
+        medicine,
         round,
         appliedAt: new Date().toISOString(),
       }

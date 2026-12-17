@@ -173,7 +173,6 @@ export default function FridgeManagement() {
           phone: item.phone,
           buildingName: item.buildingName,
           roomNumber: item.roomNumber,
-          medicine: item.medicine,
           warningCount: item.warningCount,
           warnings: item.warnings ?? [],
         }
@@ -658,7 +657,7 @@ export default function FridgeManagement() {
                           // 회차 정보 찾기
                           const round = rounds.find((r) => r.id === app.roundId)
                           if (!round) return null
-                          const label = getApplicationTypeText(app.type, group.member.medicine)
+                          const label = getApplicationTypeText(app.type, app.medicine)
 
                           return (
                             <div key={app.id} className="flex items-center justify-between p-2 border rounded-md">

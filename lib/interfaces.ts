@@ -33,7 +33,10 @@ export interface RoundDashboardData {
 
 export interface StudentInfo {
   name: string
+  // 일반 납부 상태: 약품 대상자 등록은 포함하지 않는다.
   isPaid: "PAID" | "REFUNDED" | "NONE"
+  // 납부 관리에서 MEDICINE 유형으로 등록된 약품 대상자 여부
+  medicineEligible: boolean
   isAgreed: boolean
   building: string
   roomNumber: string
@@ -44,6 +47,8 @@ export interface FridgeApplication {
   id: number
   roundId: number
   type: "REFRIGERATOR" | "FREEZER" | "COMBINED"
+  // 약품 여부는 회차별 신청 단위로 저장된다.
+  medicine: boolean
   round?: Round
   roundName?: string
   appliedAt?: string
@@ -77,7 +82,6 @@ export interface FridgeWarningStatus {
 
 export interface Member extends FridgeWarningStatus {
   id: number
-  medicine: boolean
   studentId: string
   name: string
   phone: string

@@ -1340,7 +1340,8 @@ const PayerManagement = () => {
     bulkRegistration.rows.forEach((row, index) => {
       const errors = {
         name: !row.name.trim(),
-        amount: !row.amount || Number(row.amount) <= 0,
+        // 약품 대상자는 0원으로 등록할 수 있다.
+        amount: !row.amount || Number(row.amount) < 0 || (row.type !== "MEDICINE" && Number(row.amount) === 0),
         date: !row.date,
       }
 

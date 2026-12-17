@@ -56,7 +56,7 @@ const FridgeRow = memo(
         {/* 회차별 신청 상태 */}
         {getDisplayRounds(item).map((round) => {
           const application = round.id !== undefined ? item.applications[round.id] : null
-          const label = getApplicationTypeText(application?.type, item.member.medicine)
+          const label = getApplicationTypeText(application?.type, application?.medicine)
           return (
             <td key={round.id} className="p-3 align-middle text-center text-xs md:text-sm whitespace-nowrap">
               <span style={{ color: label.color }}>

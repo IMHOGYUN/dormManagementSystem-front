@@ -91,14 +91,16 @@ export function getBuildingTypeText(type: string): string {
 }
 
 // 유형별 색깔 반환
+// 약품 신청은 보관 유형과 관계없이 "약품"으로 표기한다.
 export function getApplicationTypeText(type: string | undefined, medicine = false): { text: string; color?: string } {
   if (!type) return {text: "-"}
+  if (medicine) return {text: "약품"}
 
   switch (type) {
     case "REFRIGERATOR":
-      return {text: medicine ? "약품" : "냉장", color: "rgb(37,99,235)"}
+      return {text: "냉장", color: "rgb(37,99,235)"}
     case "FREEZER":
-      return {text: medicine ? "약품" : "냉동", color: "rgb(22,163,74)"}
+      return {text: "냉동", color: "rgb(22,163,74)"}
     case "COMBINED":
       return {text: "통합"}
     default:
