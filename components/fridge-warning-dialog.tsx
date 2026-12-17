@@ -1,6 +1,8 @@
 "use client"
 
 import {useState, type FormEvent} from "react"
+import {format, parseISO} from "date-fns"
+import {ko} from "date-fns/locale"
 import {formatInTimeZone} from "date-fns-tz"
 import {AlertTriangle} from "lucide-react"
 import {Button} from "@/components/ui/button"
@@ -11,10 +13,18 @@ import {Textarea} from "@/components/ui/textarea"
 import {post} from "@/lib/api-client"
 import {API_PATHS} from "@/lib/api-config"
 import {FRIDGE_WARNING_LIMIT, type FridgeWarningStatus, type Member} from "@/lib/interfaces"
-import {handleSuccess} from "@/lib/utils"
+import {cn, handleSuccess} from "@/lib/utils"
 
 const titles = {increase: "경고 추가", history: "경고 내역"}
 export type WarningAction = keyof typeof titles
+
+const formatWarningDate = (date: string) => {
+  try {
+    return format(parseISO(date), "yyyy.MM.dd (EEE)", {locale: ko})
+  } catch {
+    return date
+  }
+}
 
 interface Props {
   member: Member
@@ -30,8 +40,11 @@ export default function FridgeWarningDialog({member, action, onClose, onSaved}: 
   const [error, setError] = useState("")
   const adding = action === "increase"
   const history = action === "history"
-  const entries = member.warnings
-  const missing = member.warningCount - entries.length
+  // 날짜순으로 보여 주고, 기록이 없는 이전 경고 다음부터 순번을 매긴다.
+  const entries = [...member.warnings].sort((a, b) => a.warningDate.localeCompare(b.warningDate))
+  const missing = Math.max(member.warningCount - entries.length, 0)
+  // 경고를 추가하면 한도에 도달하거나, 이미 한도에 도달한 경우 신청 제한을 안내한다.
+  const limitReached = (adding ? member.warningCount + 1 : member.warningCount) >= FRIDGE_WARNING_LIMIT
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -58,7 +71,7 @@ export default function FridgeWarningDialog({member, action, onClose, onSaved}: 
         <DialogHeader>
           <DialogTitle>{titles[action]}</DialogTitle>
           <DialogDescription>
-            {member.name} ({member.studentId}) · 누적 경고 {member.warningCount}회
+            {member.studentId} {member.name}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
@@ -92,21 +105,47 @@ export default function FridgeWarningDialog({member, action, onClose, onSaved}: 
               </div>
             </>
           ) : (
-            <div className="space-y-2 text-sm">
-              {entries.map((entry, index) => (
-                <div key={index} className="rounded-lg border p-3">
-                  <time className="font-medium" dateTime={entry.warningDate}>{entry.warningDate}</time>
-                  <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{entry.memo || "메모 없음"}</p>
-                </div>
-              ))}
-              {missing > 0 && <p className="text-muted-foreground">날짜와 메모가 없는 이전 경고 {missing}건</p>}
+            <div className="overflow-hidden rounded-lg border">
+              <table className="w-full table-fixed text-sm">
+                <thead className="bg-muted/50 text-xs text-muted-foreground">
+                  <tr>
+                    <th className="w-10 px-2 py-2 text-center font-medium">#</th>
+                    <th className="w-[7.5rem] px-2 py-2 text-left font-medium">날짜</th>
+                    <th className="px-2 py-2 text-left font-medium">메모</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({length: missing}, (_, index) => (
+                    <tr key={`missing-${index}`} className="border-t">
+                      <td className="px-2 py-2 text-center text-muted-foreground">{index + 1}</td>
+                      <td className="whitespace-nowrap px-2 py-2 text-muted-foreground">미상</td>
+                      <td className="px-2 py-2 text-muted-foreground">-</td>
+                    </tr>
+                  ))}
+                  {entries.map((entry, index) => (
+                    <tr key={index} className="border-t align-top">
+                      <td className="px-2 py-2 text-center text-muted-foreground">{missing + index + 1}</td>
+                      <td className="whitespace-nowrap px-2 py-2">
+                        <time dateTime={entry.warningDate}>{formatWarningDate(entry.warningDate)}</time>
+                      </td>
+                      <td
+                        className={cn(
+                          "whitespace-pre-wrap break-words px-2 py-2",
+                          !entry.memo && "text-muted-foreground",
+                        )}
+                      >
+                        {entry.memo || "-"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
-          {((adding && member.warningCount + 1 >= FRIDGE_WARNING_LIMIT) ||
-            (history && member.warningCount >= FRIDGE_WARNING_LIMIT)) && (
+          {limitReached && (
             <p className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-800">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0"/>
-              경고가 {FRIDGE_WARNING_LIMIT}회 이상 누적되면 냉장고 신청과 연장이 제한됩니다.
+              경고가 {FRIDGE_WARNING_LIMIT}회 이상 누적되면 냉장고 신청이 제한됩니다.
             </p>
           )}
           {error && <p role="alert" className="text-sm text-red-600">{error}</p>}

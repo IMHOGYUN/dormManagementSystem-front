@@ -1063,10 +1063,13 @@ export default function RefrigeratorApplication() {
             <CardFooter className="flex flex-col gap-2">
               {warningLimitReached && (
                 <Alert id="warning-limit" variant="destructive" className="bg-red-50">
-                  <AlertCircle className="h-4 w-4"/>
-                  <AlertDescription>
-                    경고가 {userData.warningCount}회 누적되어 냉장고 신청과 연장이 제한됩니다.
-                    냉장고 관리에서 경고 내역을 확인해주세요.
+                  {/* Alert 기본 아이콘 배치는 한 줄 설명에서 위로 치우치므로 flex로 세로 중앙을 맞춘다. */}
+                  <AlertDescription className="flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0"/>
+                    <span>
+                      경고가 {userData.warningCount}회 누적되어 냉장고 신청이 제한됩니다.
+                      냉장고 관리에서 경고 내역을 확인해주세요.
+                    </span>
                   </AlertDescription>
                 </Alert>
               )}
